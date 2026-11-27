@@ -1,86 +1,48 @@
-# Earnings and Budgeting Tool
+# earnings
 
-A command-line utility for turning an hourly rate or an annual/monthly salary
-into a full pay breakdown, and for splitting monthly rent with roommates.
-Every calculator can be run non-interactively via CLI arguments, interactively
-via prompts, or a mix of both — any value you don't supply is simply asked
-for.
+A command-line income and rent-budgeting calculator with smart shorthand input parsing (`k`, `/wk`, `/mo`, `/yr`), interactive fallbacks, and auto-sized boxed tables.
 
 ## Features
 
-- **Hourly Rate Breakdown**: Converts an hourly rate and a workweek into
-  weekly, monthly, and yearly totals.
-- **Annual Income Breakdown**: Converts an annual (or monthly) salary into
-  its hourly, weekly, monthly, and yearly equivalents, assuming a standard
-  40-hour (5-day, 8-hour) workweek.
-- **Rent Split**: Splits monthly rent evenly across roommates and shows the
-  income remaining after rent.
-- **Smart Value Parsing**: Accepts plain numbers or shorthand like `4.5k` /
-  `250k` for thousands, and `/mo` / `/yr` (or "month" / "year") to indicate
-  a time frame. The `k` shorthand only applies when it's attached directly
-  to a number, so it won't misfire on unrelated text in the same input.
-- **CLI or Interactive**: Pass values straight on the command line, or leave
-  a flag bare to be walked through prompts. Invalid or out-of-range CLI
-  values are rejected with a warning and the tool falls back to prompting
-  instead of silently accepting bad data.
-- **Clean Table Output**: Results print as auto-sized, boxed tables; columns
-  that aren't used by a given calculator (like `% of Total`) are omitted
-  rather than left blank.
+- **Hourly & Annual Pay Breakdowns:** Converts pay across hourly, weekly, bi-weekly, monthly, and yearly periods (assuming a 52-week year and a 40-hour workweek for annual conversions).
+- **Rent Split & Cash Flow:** Calculates per-person rent share for solo or shared housing, shows remaining monthly cash balance and percentages, and warns if rent share exceeds income.
+- **Smart Input Parsing:** Accepts shorthand like `75k/yr`, `$28.50`, `40`, or `/mo`, and prompts for a period unit when a bare pay figure is entered.
+- **CLI Arguments & Interactive Prompts:** Pass values directly on the command line or omit them to answer prompts interactively, with graceful `Ctrl+C` handling.
 
----
+## Installation
 
-## Usage & Flags
+Save the script as `earnings` (or `earnings.py`), make it executable, and place it on your `PATH` (for example, `~/.local/bin/earnings`):
 
-### Run Everything Interactively
+```bash
+chmod +x ~/.local/bin/earnings
+```
+
+Requires **Python 3.10+** (uses built-in union type hints such as `str | None`). No third-party packages are required.
+
+## Usage
+
+Run with a module flag or `--all`:
+
 ```bash
 earnings --all
-```
-Walks through each calculator one at a time, asking `[y/N]` whether to run
-it (and accepting inline values after the `y`, e.g. `y 24.50 40`).
-
-### Targeted Command Flags
-```bash
-# Hourly rate -> weekly / monthly / yearly breakdown
-earnings --hourly-rate
-
-# Annual (or monthly) income -> hourly / weekly / monthly / yearly breakdown
-earnings --annual-rate
-
-# Split monthly rent across roommates
-earnings --monthly-rent
+earnings --hourly-rate 28.50 40
+earnings --annual-rate 75k/yr
+earnings --monthly-rent 60k/yr 2400 1
+earnings --help
 ```
 
-Each flag also accepts its values inline, in order, skipping the matching
-prompt(s):
-```bash
-earnings --hourly-rate 24.50 40          # rate, hours/week
-earnings --annual-rate 80k/yr             # annual amount
-earnings --monthly-rent 1500 4500 2       # rent, income, roommates
-```
+### Options
 
-### Help
-```bash
-earnings            # prints usage only
-earnings -h         # prints full option list
-earnings --help     # same as -h
-```
+| Flag | Arguments | Description |
+| :--- | :--- | :--- |
+| `--hourly-rate` | `[RATE HOURS]` | Calculate pay breakdown from an hourly rate and workweek hours |
+| `--annual-rate` | `[PAY]` | Calculate pay breakdown from an annual, monthly, or weekly figure |
+| `--monthly-rent` | `[INCOME RENT ROOMMATES]` | Calculate rent split and remaining monthly cash flow |
+| `--all` | — | Prompt to run each calculation module in sequence |
+| `-h`, `--help` | — | Show help message and usage examples |
 
----
+### Input Shorthand & Prompts
 
-## Input Syntax Examples
-
-When prompted for a value, you can type a plain number or use shorthand:
-
-- **Thousands shorthand**: `5k` parses as `5000`; `4.5k` parses as `4500`.
-- **Time frame**: for income amounts, add `/wk`, `/mo`, or `/yr` to skip the
-  follow-up question — e.g. `1k/wk`, `5k/mo`, `120k/yr`. If you enter a bare
-  number with no time frame, you'll be asked to type `/wk`, `/mo`, or `/yr`
-  to clarify.
-
----
-
-## Requirements
-
-- Python 3.10 or newer (uses `float | None` type hint syntax).
-- Zero external dependencies — only the standard library (`argparse`, `sys`,
-  `re`).
+- **Shorthand multipliers & units:** Values like `75k`, `4.5k`, `$2,400/mo`, or `500/wk` are parsed automatically.
+- **Unit prompts:** When `get_any_pay` receives a bare amount without a time unit, it asks whether the figure is for `/wk`, `/mo`, or `/yr` (accepting `wk`, `mo`, `yr`, full names, single-letter shortcuts `w`/`m`/`y`, or slash-prefixed forms).
+- **Fallback behavior:** Invalid CLI tokens print a warning (`[!]`) and fall back to an interactive prompt rather than crashing.
