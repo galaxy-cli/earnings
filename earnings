@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 import argparse
+import math
 import re
 import sys
 from typing import Callable
@@ -12,29 +13,36 @@ def title(name: str) -> None:
     print(f"\n=== Calculate {name} ===")
 
 
+def is_int_val(num: float, tol: float = 1e-9) -> bool:
+    """Check whether a float is effectively an integer."""
+    return math.isfinite(num) and math.isclose(num, round(num), abs_tol=tol)
+
+
 def fmt(num: float, force_int: bool = False) -> str:
     """Format numbers with commas: whole numbers show no decimals,
     fractional numbers always show two decimal places (e.g. $24.50)."""
     if force_int:
         return f"{round(num):,}"
-    return f"{num:,.0f}" if num % 1 == 0 else f"{num:,.2f}"
+    return f"{round(num):,}" if is_int_val(num) else f"{num:,.2f}"
 
 
-def parse_smart_value(user_input: str | None) -> tuple[float | None, str | None]:
+def smart_val(raw: str | None) -> tuple[float | None, str | None]:
     """Extract numeric value and time unit (wk/mo/yr) from input string."""
-    if not user_input:
+    if not raw:
         return None, None
 
-    cleaned = str(user_input).strip().lower()
+    cleaned = str(raw).strip().lower()
     unit = (
-        "wk" if re.search(r"\bwk\b|/wk|week", cleaned) else
-        "mo" if re.search(r"\bmo\b|/mo|month", cleaned) else
-        "yr" if re.search(r"\byr\b|/yr|year", cleaned) else
+        "wk" if re.search(r"(?<![a-z])(?:wk|/wk|week(?:ly)?)(?![a-z])", cleaned) else
+        "mo" if re.search(r"(?<![a-z])(?:mo|/mo|month(?:ly)?)(?![a-z])", cleaned) else
+        "yr" if re.search(r"(?<![a-z])(?:yr|/yr|year(?:ly)?)(?![a-z])", cleaned) else
         None
     )
 
-    # Match an optional sign, digits/commas/decimals, and optional 'k' attached to the number.
-    match = re.search(r"([+-]?[\d,]*\.?\d+)(k)?", cleaned)
+    match = re.search(
+        r"(?<![\w.])[\$]?([+-]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?)(k)?(?![\w.])",
+        cleaned,
+    )
     if not match:
         return None, unit
 
@@ -42,75 +50,76 @@ def parse_smart_value(user_input: str | None) -> tuple[float | None, str | None]
     if num_str in {"", "+", "-", "."}:
         return None, unit
 
-    multiplier = 1000 if match.group(2) else 1
+    mult = 1000 if match.group(2) else 1
     try:
-        return float(num_str) * multiplier, unit
+        return float(num_str) * mult, unit
     except ValueError:
         return None, unit
 
 
-def _validate_numeric(
+def num_ok(
     raw: str,
     allow_zero: bool = False,
     is_pct: bool = False,
-    require_int: bool = False,
+    req_int: bool = False,
 ) -> tuple[float | None, str | None]:
     """Parse and validate a numeric string; return (value, error_message)."""
-    val, _ = parse_smart_value(raw)
-    if val is None:
+    val, _ = smart_val(raw)
+    if val is None or not math.isfinite(val):
         return None, "Invalid input. Please enter a valid number."
+    if is_pct and not (0 <= val <= 100):
+        return None, "Percentage must be between 0 and 100."
     if not allow_zero and val <= 0:
         return None, "Must be greater than zero."
     if allow_zero and val < 0:
         return None, "Cannot be negative."
-    if is_pct and not (0 <= val <= 100):
-        return None, "Percentage must be between 0 and 100."
-    if require_int and val % 1 != 0:
+    if req_int and not is_int_val(val):
         return None, "Must be a whole number."
     return val, None
 
 
-def _resolve_from_cli(
-    provided_val: str | None,
+def cli_val(
+    provided: str | None,
     label: str,
-    validator: Callable[[str], tuple[float | None, str | None]],
-) -> tuple[float | None, str | None]:
-    """Validate an optional CLI token; return (None, None) to fall back interactively."""
-    if provided_val is None:
-        return None, None
-    val, err = validator(str(provided_val))
+    check: Callable[[str], tuple[float | None, str | None]],
+) -> float | None:
+    """Validate an optional CLI token; return None to fall back interactively."""
+    if provided is None:
+        return None
+    val, err = check(str(provided))
     if err is None and val is not None:
-        return val, None
-    print(f"[!] Ignoring invalid CLI value '{provided_val}' for {label}; falling back to prompt.")
-    return None, None
+        return val
+    print(f"[!] Ignoring invalid CLI value '{provided}' for {label}; falling back to prompt.")
+    return None
 
 
-def get_input(
+def get_num(
     prompt: str,
-    unit_label: str,
+    unit_label: str = "",
     allow_zero: bool = False,
     is_pct: bool = False,
-    require_int: bool = False,
-    provided_val: str | None = None,
+    req_int: bool = False,
+    provided: str | None = None,
 ) -> float:
     """Safely get numeric input from CLI args or interactive prompt."""
     def check(raw: str) -> tuple[float | None, str | None]:
-        return _validate_numeric(raw, allow_zero=allow_zero, is_pct=is_pct, require_int=require_int)
+        return num_ok(raw, allow_zero=allow_zero, is_pct=is_pct, req_int=req_int)
 
-    val, _ = _resolve_from_cli(provided_val, prompt, check)
+    val = cli_val(provided, prompt, check)
     if val is not None:
         return val
 
+    suffix = f" ({unit_label})" if unit_label else ""
     while True:
-        user_input = input(f"{prompt} ({unit_label}): ").strip().lower()
-        parsed_val, err = check(user_input)
-        if err is not None or parsed_val is None:
+        raw = input(f"{prompt}{suffix}: ").strip().lower()
+        parsed, err = check(raw)
+        if err is not None or parsed is None:
             print(f"[!] {err or 'Invalid input.'}")
             continue
-        return parsed_val
+        return parsed
 
 
-def prompt_for_unit(val: float, prompt: str) -> str:
+def ask_unit(val: float, prompt: str) -> str:
     """Ask whether a bare pay amount is weekly, monthly, or yearly."""
     unit_map = {
         "/wk": "wk", "wk": "wk", "week": "wk", "weekly": "wk", "w": "wk",
@@ -126,218 +135,202 @@ def prompt_for_unit(val: float, prompt: str) -> str:
         print("[!] Invalid choice. Enter /wk, /mo, or /yr (or wk/mo/yr).")
 
 
-def _to_monthly_annual(val: float, unit: str) -> tuple[float, float]:
+def to_mo_yr(val: float, unit: str) -> tuple[float, float]:
     """Convert a value in wk, mo, or yr to (monthly, annual)."""
     if unit == "wk":
-        annual = val * 52
-        return annual / 12, annual
+        yr = val * 52
+        return yr / 12, yr
     if unit == "mo":
         return val, val * 12
     return val / 12, val
 
 
-def get_any_pay(prompt: str, provided_val: str | None = None) -> tuple[float, float]:
+def pay_ma(prompt: str, provided: str | None = None) -> tuple[float, float]:
     """Safely get earnings and return (monthly, annual) amounts."""
     def check(raw: str) -> tuple[float | None, str | None]:
-        return _validate_numeric(raw, allow_zero=False)
+        return num_ok(raw, allow_zero=False)
 
-    val, err = _resolve_from_cli(provided_val, prompt, check)
-    _, unit = parse_smart_value(str(provided_val)) if (val is not None and provided_val is not None) else (None, None)
+    val = cli_val(provided, prompt, check)
+    _, unit = smart_val(str(provided)) if (val is not None and provided is not None) else (None, None)
 
     while val is None:
-        user_input = input(f"{prompt}: ").strip()
-        parsed_val, parse_err = check(user_input)
-        if parse_err is not None or parsed_val is None:
-            print(f"[!] {parse_err or 'Enter a valid numerical amount greater than zero.'}")
+        raw = input(f"{prompt}: ").strip()
+        parsed, err = check(raw)
+        if err is not None or parsed is None:
+            print(f"[!] {err or 'Enter a valid numerical amount greater than zero.'}")
             continue
-        val = parsed_val
-        _, unit = parse_smart_value(user_input)
+        val = parsed
+        _, unit = smart_val(raw)
 
     if not unit:
-        unit = prompt_for_unit(val, prompt)
-    return _to_monthly_annual(val, unit)
+        unit = ask_unit(val, prompt)
+    return to_mo_yr(val, unit)
 
 
-def print_result_table(
+def print_table(
     rows: list[tuple[str, float, float | str | None]],
-    header: tuple[str, str, str] = ("Monthly", "Amount", "% of Total"),
+    header: tuple[str, str, str] = ("Monthly", "Amount", "% of Earnings"),
     hour_mode: bool = False,
 ) -> None:
     """Print results as a clean, auto-sized, boxed table."""
     h1, h2, h3 = header
     show_pct = any(pct is not None for _, _, pct in rows)
 
-    formatted_rows = []
+    formatted = []
     for label, val, pct in rows:
-        is_hour = hour_mode and label.startswith("Hour")
-        val_str = f"${fmt(val, force_int=not is_hour)}"
+        is_hr = hour_mode and label.startswith("Hour")
+        val_str = f"${fmt(val, force_int=not is_hr)}"
         if isinstance(pct, (int, float)):
             pct_str = f"{pct:.1f}%"
         else:
             pct_str = str(pct) if pct is not None else ""
-        formatted_rows.append((label, val_str, pct_str))
+        formatted.append((label, val_str, pct_str))
 
-    col1_w = max(len(h1), *(len(r[0]) for r in formatted_rows))
-    col2_w = max(len(h2), *(len(r[1]) for r in formatted_rows))
-    col3_w = max(len(h3), *(len(r[2]) for r in formatted_rows)) if show_pct else 0
+    c1_w = max(len(h1), *(len(r[0]) for r in formatted))
+    c2_w = max(len(h2), *(len(r[1]) for r in formatted))
+    c3_w = max(len(h3), *(len(r[2]) for r in formatted)) if show_pct else 0
 
     def border(left: str, mid: str, right: str) -> str:
-        segs = ["─" * (col1_w + 2), "─" * (col2_w + 2)]
+        segs = ["─" * (c1_w + 2), "─" * (c2_w + 2)]
         if show_pct:
-            segs.append("─" * (col3_w + 2))
+            segs.append("─" * (c3_w + 2))
         return left + mid.join(segs) + right
 
-    def row_line(c1: str, c2: str, c3: str) -> str:
+    def line(c1: str, c2: str, c3: str) -> str:
         if show_pct:
-            return f"│ {c1:<{col1_w}} │ {c2:>{col2_w}} │ {c3:>{col3_w}} │"
-        return f"│ {c1:<{col1_w}} │ {c2:>{col2_w}} │"
+            return f"│ {c1:<{c1_w}} │ {c2:>{c2_w}} │ {c3:>{c3_w}} │"
+        return f"│ {c1:<{c1_w}} │ {c2:>{c2_w}} │"
 
     print()
     print(border("┌", "┬", "┐"))
-    print(row_line(h1, h2, h3))
+    print(line(h1, h2, h3))
     print(border("├", "┼", "┤"))
-    for label, val_str, pct_str in formatted_rows:
-        print(row_line(label, val_str, pct_str))
+    for label, val_str, pct_str in formatted:
+        print(line(label, val_str, pct_str))
     print(border("└", "┴", "┘"))
 
 
 # --- Pure Calculation Functions ---
 
-def compute_hourly_breakdown(rate: float, hours: float, weeks_per_year: int = 52) -> list[tuple[str, float, None]]:
+def hr_rows(rate: float, hours: float, weeks: int = 52) -> list[tuple[str, float, None]]:
     """Return pay breakdown rows from an hourly rate and weekly hours."""
-    weekly = rate * hours
-    yearly = weekly * weeks_per_year
-    monthly = yearly / 12
+    wk = rate * hours
+    yr = wk * weeks
     return [
         ("Hourly", rate, None),
-        ("Weekly", weekly, None),
-        ("Bi-Weekly", weekly * 2, None),
-        ("Monthly", monthly, None),
-        ("Yearly", yearly, None),
+        ("Weekly", wk, None),
+        ("Bi-Weekly", wk * 2, None),
+        ("Monthly", yr / 12, None),
+        ("Yearly", yr, None),
     ]
 
 
-def compute_annual_breakdown(
-    yearly: float,
-    weeks_per_year: int = 52,
-    hours_per_week: int = 40,
-) -> list[tuple[str, float, None]]:
+def yr_rows(yearly: float, weeks: int = 52, hrs_wk: int = 40) -> list[tuple[str, float, None]]:
     """Return pay breakdown rows from an annual amount."""
-    total_hours = hours_per_week * weeks_per_year
+    tot_hrs = hrs_wk * weeks
     return [
-        ("Hourly", yearly / total_hours, None),
-        ("Weekly", yearly / weeks_per_year, None),
-        ("Bi-Weekly", (yearly / weeks_per_year) * 2, None),
+        ("Hourly", yearly / tot_hrs, None),
+        ("Weekly", yearly / weeks, None),
+        ("Bi-Weekly", (yearly / weeks) * 2, None),
         ("Monthly", yearly / 12, None),
         ("Yearly", yearly, None),
     ]
 
 
-def compute_rent_split(monthly_income: float, monthly_rent: float, roommates: int) -> tuple[list[tuple[str, float, float | None]], float, float]:
-    """Return rent breakdown rows, per-person rent share, and remaining cash balance."""
-    split = monthly_rent / (roommates + 1)
-    balance = monthly_income - split
+def rent_split(earn: float, rent: float, roomies: int) -> tuple[list[tuple[str, float, float | None]], float, float]:
+    """Return rent breakdown rows, per-person rent share, and leftover earnings."""
+    ways = roomies + 1
+    share = rent / ways
+    leftover = earn - share
+    rent_label = "Rent (Solo)" if roomies == 0 else f"Rent (Split {ways} Ways)"
     rows: list[tuple[str, float, float | None]] = [
-        ("Income", monthly_income, None),
-        (f"Rent ({'Solo' if roommates == 0 else 'Split'})", split, (split / monthly_income) * 100),
-        ("Available Cash Balance", balance, (balance / monthly_income) * 100),
+        ("Earnings", earn, None),
+        ("Leftover Earnings", leftover, (leftover / earn) * 100),
+        (rent_label, share, (share / earn) * 100),
     ]
-    return rows, split, balance
+    return rows, share, leftover
 
 
 # --- CLI Wrappers ---
 
-def _arg_at(args: list[str] | None, index: int) -> str | None:
-    return args[index] if args and len(args) > index else None
+def arg_at(args: list[str] | None, idx: int) -> str | None:
+    return args[idx] if args and len(args) > idx else None
 
 
-def calc_hourly_pay(args: list[str] | None = None) -> None:
+def calc_hr(args: list[str] | None = None) -> None:
     """Calculate earnings breakdown from an hourly rate."""
-    title("Income Breakdown (Hourly)")
-    rate = get_input("Hourly Rate", "hr", provided_val=_arg_at(args, 0))
-    hours = get_input("Workweek", "wk", provided_val=_arg_at(args, 1))
-    print_result_table(compute_hourly_breakdown(rate, hours), header=("Period", "Amount", ""), hour_mode=True)
+    title("Earnings Breakdown (Hourly)")
+    rate = get_num("Hourly Rate", "hr", provided=arg_at(args, 0))
+    hrs = get_num("Workweek", "wk", provided=arg_at(args, 1))
+    print_table(hr_rows(rate, hrs), header=("Period", "Amount", ""), hour_mode=True)
 
 
-def calc_annual_pay(args: list[str] | None = None) -> None:
+def calc_yr(args: list[str] | None = None) -> None:
     """Calculate earnings breakdown from an annual or monthly figure."""
-    title("Income Breakdown (Annual)")
-    _, yearly = get_any_pay("Annual Income", _arg_at(args, 0))
-    print_result_table(compute_annual_breakdown(yearly), header=("Period", "Amount", ""), hour_mode=True)
+    title("Earnings Breakdown (Annual)")
+    _, yr = pay_ma("Annual Earnings", arg_at(args, 0))
+    print_table(yr_rows(yr), header=("Period", "Amount", ""), hour_mode=True)
 
 
 def calc_rent(args: list[str] | None = None) -> None:
-    """Calculate per-person rent share and remaining monthly cash flow."""
+    """Calculate per-person rent share and leftover monthly earnings."""
     title("Rent Split")
-    inc, _ = get_any_pay("Monthly Income", _arg_at(args, 0))
-    rent, _ = get_any_pay("Monthly Rent", _arg_at(args, 1))
+    earn, _ = pay_ma("Monthly Earnings", arg_at(args, 0))
+    rent, _ = pay_ma("Monthly Rent", arg_at(args, 1))
     roomies = int(
-        get_input(
-            "Roommates",
-            "ppl",
+        get_num(
+            "Number of Roommates",
             allow_zero=True,
-            require_int=True,
-            provided_val=_arg_at(args, 2),
+            req_int=True,
+            provided=arg_at(args, 2),
         )
     )
 
-    rows, split, _ = compute_rent_split(inc, rent, roomies)
-    print_result_table(rows)
-    if split > inc:
-        print("[!] Warning: Rent share exceeds monthly income.")
+    rows, share, _ = rent_split(earn, rent, roomies)
+    print_table(rows, header=("Monthly", "Amount", "% of Earnings"))
+    if share > earn:
+        print("[!] Warning: Rent share exceeds monthly earnings.")
 
 
 # --- CLI Setup ---
 
 def main() -> None:
-    actions: dict[str, Callable[[list[str] | None], None]] = {
-        "hourly_rate": calc_hourly_pay,
-        "annual_rate": calc_annual_pay,
-        "monthly_rent": calc_rent,
-    }
-    metavars: dict[str, str] = {
-        "hourly_rate": "RATE HOURS",
-        "annual_rate": "PAY",
-        "monthly_rent": "INCOME RENT ROOMMATES",
+    actions: dict[str, tuple[str, Callable[[list[str] | None], None], str]] = {
+        "hr": ("hourly rate", calc_hr, "RATE HOURS"),
+        "yr": ("annual earnings", calc_yr, "PAY"),
+        "rent": ("monthly rent", calc_rent, "EARNINGS RENT ROOMMATES"),
     }
 
     parser = argparse.ArgumentParser(
-        description="Income and Budgeting Tool",
+        description="Earnings and Budgeting Tool",
         add_help=False,
         epilog=(
             "Examples:\n"
-            "  %(prog)s --hourly-rate 28.50 40\n"
-            "  %(prog)s --annual-rate 75k/yr\n"
-            "  %(prog)s --monthly-rent 60k/yr 2400 1"
+            "  %(prog)s --hr 28.50 40\n"
+            "  %(prog)s --yr 75k/yr\n"
+            "  %(prog)s --rent 60k/yr 2400 1"
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
-    for flag in actions:
-        parser.add_argument(
-            f"--{flag.replace('_', '-')}",
-            nargs="*",
-            metavar=metavars.get(flag),
-            help=f"Calculate {flag.replace('_', ' ')}",
-        )
-    parser.add_argument("--all", action="store_true", help="Run all calculation modules interactively")
+    for flag, (label, _, metavar) in actions.items():
+        parser.add_argument(f"--{flag}", nargs="*", metavar=metavar, help=f"Calculate {label}")
+    parser.add_argument("--all", action="store_true", help="Prompt through all calculation modules")
     parser.add_argument("-h", "--help", action="help", default=argparse.SUPPRESS, help="Show this help message and exit")
 
     parsed = parser.parse_args()
 
-    has_any_flag = parsed.all or any(getattr(parsed, flag) is not None for flag in actions)
-    if not has_any_flag:
+    has_flag = parsed.all or any(getattr(parsed, flag) is not None for flag in actions)
+    if not has_flag:
         parser.print_usage()
         return
 
     try:
         if parsed.all:
-            for name, func in actions.items():
-                user_res = input(f"Run {name.replace('_', ' ')}? [y/N]: ").strip().split()
-                if user_res and user_res[0].lower() == "y":
-                    extra_args = user_res[1:] if len(user_res) > 1 else None
-                    func(extra_args)
+            for label, func, _ in actions.values():
+                if input(f"Run {label}? [y/N]: ").strip().lower() == "y":
+                    func(None)
         else:
-            for flag, func in actions.items():
+            for flag, (_, func, _) in actions.items():
                 val = getattr(parsed, flag)
                 if val is not None:
                     func(val or None)

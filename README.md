@@ -1,48 +1,60 @@
-# earnings
+# Earnings and Budgeting Tool
 
-A command-line income and rent-budgeting calculator with smart shorthand input parsing (`k`, `/wk`, `/mo`, `/yr`), interactive fallbacks, and auto-sized boxed tables.
-
-## Features
-
-- **Hourly & Annual Pay Breakdowns:** Converts pay across hourly, weekly, bi-weekly, monthly, and yearly periods (assuming a 52-week year and a 40-hour workweek for annual conversions).
-- **Rent Split & Cash Flow:** Calculates per-person rent share for solo or shared housing, shows remaining monthly cash balance and percentages, and warns if rent share exceeds income.
-- **Smart Input Parsing:** Accepts shorthand like `75k/yr`, `$28.50`, `40`, or `/mo`, and prompts for a period unit when a bare pay figure is entered.
-- **CLI Arguments & Interactive Prompts:** Pass values directly on the command line or omit them to answer prompts interactively, with graceful `Ctrl+C` handling.
-
-## Installation
-
-Save the script as `earnings` (or `earnings.py`), make it executable, and place it on your `PATH` (for example, `~/.local/bin/earnings`):
-
-```bash
-chmod +x ~/.local/bin/earnings
-```
-
-Requires **Python 3.10+** (uses built-in union type hints such as `str | None`). No third-party packages are required.
+A compact Python CLI tool for calculating pay breakdowns from hourly or annual earnings and splitting monthly rent against leftover earnings.
 
 ## Usage
 
-Run with a module flag or `--all`:
+Make the script executable and run it directly:
 
 ```bash
-earnings --all
-earnings --hourly-rate 28.50 40
-earnings --annual-rate 75k/yr
-earnings --monthly-rent 60k/yr 2400 1
-earnings --help
+chmod +x earnings.py
+./earnings.py --all
 ```
 
-### Options
+Or invoke it with Python:
+
+```bash
+python3 earnings.py --all
+```
+
+### Flags
 
 | Flag | Arguments | Description |
 | :--- | :--- | :--- |
-| `--hourly-rate` | `[RATE HOURS]` | Calculate pay breakdown from an hourly rate and workweek hours |
-| `--annual-rate` | `[PAY]` | Calculate pay breakdown from an annual, monthly, or weekly figure |
-| `--monthly-rent` | `[INCOME RENT ROOMMATES]` | Calculate rent split and remaining monthly cash flow |
-| `--all` | — | Prompt to run each calculation module in sequence |
-| `-h`, `--help` | — | Show help message and usage examples |
+| `--hr` | `RATE HOURS` | Calculate earnings breakdown from an hourly rate and weekly hours |
+| `--yr` | `PAY` | Calculate earnings breakdown from a weekly, monthly, or annual amount |
+| `--rent` | `EARNINGS RENT ROOMMATES` | Calculate rent share, leftover earnings, and percentage of earnings |
+| `--all` | None | Prompt `[y/N]` through each calculation module interactively |
+| `-h`, `--help` | None | Show help message and exit |
 
-### Input Shorthand & Prompts
+### Examples
 
-- **Shorthand multipliers & units:** Values like `75k`, `4.5k`, `$2,400/mo`, or `500/wk` are parsed automatically.
-- **Unit prompts:** When `get_any_pay` receives a bare amount without a time unit, it asks whether the figure is for `/wk`, `/mo`, or `/yr` (accepting `wk`, `mo`, `yr`, full names, single-letter shortcuts `w`/`m`/`y`, or slash-prefixed forms).
-- **Fallback behavior:** Invalid CLI tokens print a warning (`[!]`) and fall back to an interactive prompt rather than crashing.
+```bash
+# Hourly rate breakdown ($28.50/hr at 40 hrs/wk)
+./earnings.py --hr 28.50 40
+
+# Annual breakdown from shorthand input
+./earnings.py --yr 75k/yr
+
+# Rent split with 1 roommate (split 2 ways)
+./earnings.py --rent 60k/yr 2400 1
+
+# Interactive walkthrough of all modules
+./earnings.py --all
+```
+
+## Input Formats
+
+Numeric prompts and smart pay fields accept flexible formats:
+
+* **Shortcuts & commas:** `$28.50`, `60,000`, `75k` (`75000`)
+* **Time units:** `wk` / `/wk` / `week` / `weekly`, `mo` / `/mo` / `month` / `monthly`, `yr` / `/yr` / `year` / `yearly`
+* **Missing time unit:** If you enter a bare pay figure without a period (such as `5000`), the tool prompts you to pick `/wk`, `/mo`, or `/yr`
+
+## Rent Breakdown Output
+
+The `--rent` table compares your monthly earnings against your leftover earnings and your per-person share of rent (`roommates + 1` ways):
+
+* `0` roommates displays `Rent (Solo)`
+* `3` roommates displays `Rent (Split 4 Ways)`
+* Rows appear in order: `Earnings`, `Leftover Earnings`, and the rent row, with percentages shown under `% of Earnings`
