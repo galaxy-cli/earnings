@@ -1,6 +1,6 @@
 # Earnings and Budgeting Tool
 
-A compact Python CLI tool for calculating pay breakdowns from hourly or annual earnings and splitting monthly rent against leftover earnings.
+A compact Python CLI tool for calculating pay breakdowns across hourly, bi-weekly, monthly, and yearly periods and evaluating monthly rent or commute expenses against net earnings.
 
 ## Usage
 
@@ -21,11 +21,16 @@ python3 earnings.py --all
 
 | Flag | Arguments | Description |
 | :--- | :--- | :--- |
-| `--hr` | `RATE HOURS` | Calculate earnings breakdown from an hourly rate and weekly hours |
-| `--yr` | `PAY` | Calculate earnings breakdown from a weekly, monthly, or annual amount |
-| `--rent` | `EARNINGS RENT ROOMMATES` | Calculate rent share, leftover earnings, and percentage of earnings |
+| `--hr` | `RATE HOURS` | Calculate earnings breakdown from an hourly rate and weekly hours (`Hourly`, `Bi-Weekly`, `Monthly`, `Yearly`) |
+| `--yr` | `PAY` | Calculate earnings breakdown from a monthly or annual amount (`Hourly`, `Bi-Weekly`, `Monthly`, `Yearly`) |
+| `--exp` | `TYPE ...` | Calculate expenses (`rent` or `commute` / `com`), optionally paired with `--hr` or `--yr` |
 | `--all` | None | Prompt `[y/N]` through each calculation module interactively |
 | `-h`, `--help` | None | Show help message and exit |
+
+### Expense Types (`--exp`)
+
+* **`rent` (`r`):** Splits monthly rent across `roommates + 1` ways (`Rent Cost (Solo)` for `0` roommates, or `Rent Cost (Split N Ways)` otherwise) and compares against net earnings across periods.
+* **`commute` (`com`, `c`):** Defaults commute cost to monthly (`Commute Cost (mo)`) and compares commute cost and net earnings across periods.
 
 ### Examples
 
@@ -36,8 +41,14 @@ python3 earnings.py --all
 # Annual breakdown from shorthand input
 ./earnings.py --yr 75k/yr
 
-# Rent split with 1 roommate (split 2 ways)
-./earnings.py --rent 60k/yr 2400 1
+# Annual earnings with monthly commute cost (using shorthand `com`)
+./earnings.py --yr 65k/yr --exp com 342
+
+# Hourly earnings with monthly commute cost
+./earnings.py --hr 28.50 40 --exp com 342/mo
+
+# Annual earnings with solo rent
+./earnings.py --yr 60k/yr --exp rent 2400 0
 
 # Interactive walkthrough of all modules
 ./earnings.py --all
@@ -47,14 +58,14 @@ python3 earnings.py --all
 
 Numeric prompts and smart pay fields accept flexible formats:
 
-* **Shortcuts & commas:** `$28.50`, `60,000`, `75k` (`75000`)
-* **Time units:** `wk` / `/wk` / `week` / `weekly`, `mo` / `/mo` / `month` / `monthly`, `yr` / `/yr` / `year` / `yearly`
-* **Missing time unit:** If you enter a bare pay figure without a period (such as `5000`), the tool prompts you to pick `/wk`, `/mo`, or `/yr`
+* **Shortcuts & commas:** `\$28.50`, `60,000`, `75k` (`75000`)
+* **Monthly/yearly units:** `mo` / `/mo` / `month` / `monthly`, `yr` / `/yr` / `year` / `yearly`
+* **Missing time unit:**
+  * Earnings prompts (`Annual Earnings`, `Monthly Earnings`) ask whether a bare figure is `/mo` or `/yr`.
+  * Expense prompts (`Rent (mo)`, `Commute Cost (mo)`) default to monthly (`/mo`) when no unit is specified.
 
-## Rent Breakdown Output
+## Table Output
 
-The `--rent` table compares your monthly earnings against your leftover earnings and your per-person share of rent (`roommates + 1` ways):
-
-* `0` roommates displays `Rent (Solo)`
-* `3` roommates displays `Rent (Split 4 Ways)`
-* Rows appear in order: `Earnings`, `Leftover Earnings`, and the rent row, with percentages shown under `% of Earnings`
+* **Standalone `--hr` or `--yr`:** Prints `Period | Earnings` across `Hourly`, `Bi-Weekly`, `Monthly`, and `Yearly`.
+* **Chained `--hr` or `--yr` with `--exp`:** Prints a single combined table (`Period | Earnings | Rent Cost (...) | Net Earnings` or `Period | Earnings | Commute Cost | Net Earnings`) with expense figures populated on `Monthly` and `Yearly` and net earnings calculated across periods.
+* **Negative amounts:** Formatted with a leading minus sign before the dollar sign (for example, `-\$154`).
