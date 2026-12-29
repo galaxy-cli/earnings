@@ -1,6 +1,6 @@
 # Earnings and Budgeting Tool
 
-A compact Python CLI tool for calculating pay breakdowns across hourly, bi-weekly, monthly, and yearly periods and evaluating monthly rent or commute expenses against net earnings.
+A compact Python CLI tool for calculating pay breakdowns across hourly, bi-weekly, monthly, and yearly periods (or custom week counts for hourly pay) and evaluating monthly rent or commute expenses against net earnings.
 
 ## Usage
 
@@ -20,12 +20,13 @@ python3 earnings.py --all
 ### Flags
 
 | Flag | Arguments | Description |
-| :--- | :--- | :--- |
-| `--hr` | `RATE HOURS` | Calculate earnings breakdown from an hourly rate and weekly hours (`Hourly`, `Bi-Weekly`, `Monthly`, `Yearly`) |
+| --- | --- | --- |
+| `--hr` | `RATE HOURS` | Calculate earnings breakdown from an hourly rate and weekly hours (`Hourly`, `Bi-Weekly`, `Monthly`, and `Yearly` or `<N> Weeks`) |
+| `--wk` | `WEEKS` (optional) | Calculate hourly earnings over a custom number of weeks (prompts if omitted; sets `Monthly` to 4 weeks) |
 | `--yr` | `PAY` | Calculate earnings breakdown from a monthly or annual amount (`Hourly`, `Bi-Weekly`, `Monthly`, `Yearly`) |
 | `--exp` | `TYPE ...` | Calculate expenses (`rent` or `commute` / `com`), optionally paired with `--hr` or `--yr` |
 | `--all` | None | Prompt `[y/N]` through each calculation module interactively |
-| `-h`, `--help` | None | Show help message and exit |
+| `--help` | None | Show help message and exit |
 
 ### Expense Types (`--exp`)
 
@@ -38,6 +39,11 @@ python3 earnings.py --all
 # Hourly rate breakdown ($28.50/hr at 40 hrs/wk)
 ./earnings.py --hr 28.50 40
 
+# Hourly rate with custom week count (4 weeks = monthly basis, or prompt for weeks)
+./earnings.py --hr 22 35 --wk 4
+./earnings.py --hr 22 35 --wk 52
+./earnings.py --hr --wk
+
 # Annual breakdown from shorthand input
 ./earnings.py --yr 75k/yr
 
@@ -46,6 +52,9 @@ python3 earnings.py --all
 
 # Hourly earnings with monthly commute cost
 ./earnings.py --hr 28.50 40 --exp com 342/mo
+
+# Hourly earnings with --wk and commute cost (week-based scaling)
+./earnings.py --hr 24 39 --wk 4 --exp com 378
 
 # Annual earnings with solo rent
 ./earnings.py --yr 60k/yr --exp rent 2400 0
@@ -58,14 +67,16 @@ python3 earnings.py --all
 
 Numeric prompts and smart pay fields accept flexible formats:
 
-* **Shortcuts & commas:** `\$28.50`, `60,000`, `75k` (`75000`)
+* **Shortcuts & commas:** `$28.50`, `60,000`, `75k` (`75000`)
 * **Monthly/yearly units:** `mo` / `/mo` / `month` / `monthly`, `yr` / `/yr` / `year` / `yearly`
 * **Missing time unit:**
-  * Earnings prompts (`Annual Earnings`, `Monthly Earnings`) ask whether a bare figure is `/mo` or `/yr`.
-  * Expense prompts (`Rent (mo)`, `Commute Cost (mo)`) default to monthly (`/mo`) when no unit is specified.
+* Earnings prompts (`Annual Earnings`, `Monthly Earnings`) ask whether a bare figure is `/mo` or `/yr`.
+* Expense prompts (`Rent (mo)`, `Commute Cost (mo)`) default to monthly (`/mo`) when no unit is specified.
+
+
 
 ## Table Output
 
-* **Standalone `--hr` or `--yr`:** Prints `Period | Earnings` across `Hourly`, `Bi-Weekly`, `Monthly`, and `Yearly`.
-* **Chained `--hr` or `--yr` with `--exp`:** Prints a single combined table (`Period | Earnings | Rent Cost (...) | Net Earnings` or `Period | Earnings | Commute Cost | Net Earnings`) with expense figures populated on `Monthly` and `Yearly` and net earnings calculated across periods.
-* **Negative amounts:** Formatted with a leading minus sign before the dollar sign (for example, `-\$154`).
+* **Standalone `--hr` or `--yr`:** Prints `Period | Earnings` across `Hourly`, `Bi-Weekly`, `Monthly`, and `Yearly` (or `<N> Weeks` when `--wk` is used, with `Monthly` calculated as 4 weeks).
+* **Chained `--hr` or `--yr` with `--exp`:** Prints a single combined table (`Period | Earnings | Rent Cost (...) | Net Earnings` or `Period | Earnings | Commute Cost | Net Earnings`). Without `--wk`, expense figures are populated on `Monthly` and `Yearly`; with `--wk`, earnings and weekly-scaled expenses (`expense_mo / 4`) are calculated across `Hourly`, `Bi-Weekly`, `Monthly` (4 weeks), and `<N> Weeks`.
+* **Negative amounts:** Formatted with a leading minus sign before the dollar sign (for example, `-$154`).

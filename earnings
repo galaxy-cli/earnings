@@ -5,53 +5,43 @@ import re
 import sys
 from typing import Callable
 
+PERIOD_ORDER = ["Hourly", "Bi-Weekly", "Monthly", "Yearly"]
+UNIT_MAP = {
+    "/mo": "mo", "mo": "mo", "month": "mo", "monthly": "mo", "m": "mo",
+    "/yr": "yr", "yr": "yr", "year": "yr", "yearly": "yr", "y": "yr",
+}
 
-# --- Utilities ---
 
 def title(name: str) -> None:
-    """Print a clean section header."""
     print(f"\n=== Calculate {name} ===")
 
 
 def is_int_val(num: float, tol: float = 1e-9) -> bool:
-    """Check whether a float is effectively an integer."""
     return math.isfinite(num) and math.isclose(num, round(num), abs_tol=tol)
 
 
 def fmt_money(num: float, force_int: bool = False) -> str:
-    """Format currency with commas, two decimals on fractions, and '-' before '$'."""
     mag = abs(num)
-    if force_int:
-        body = f"{round(mag):,}"
-    else:
-        body = f"{round(mag):,}" if is_int_val(mag) else f"{mag:,.2f}"
+    body = f"{round(mag):,}" if (force_int or is_int_val(mag)) else f"{mag:,.2f}"
     sign = "-" if (math.isfinite(num) and num < 0 and round(mag, 2) != 0) else ""
     return f"{sign}${body}"
 
 
 def smart_val(raw: str | None) -> tuple[float | None, str | None]:
-    """Extract numeric value and time unit (mo/yr) from input string."""
     if not raw:
         return None, None
-
     cleaned = str(raw).strip().lower()
     unit = (
         "mo" if re.search(r"(?<![a-z])(?:mo|/mo|month(?:ly)?)(?![a-z])", cleaned) else
         "yr" if re.search(r"(?<![a-z])(?:yr|/yr|year(?:ly)?)(?![a-z])", cleaned) else
         None
     )
-
-    match = re.search(
-        r"(?<![\w.])[\$]?([+-]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?)(k)?(?![\w.])",
-        cleaned,
-    )
+    match = re.search(r"(?<![\w.])[\$]?([+-]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?)(k)?(?![\w.])", cleaned)
     if not match:
         return None, unit
-
     num_str = match.group(1).replace(",", "")
     if num_str in {"", "+", "-", "."}:
         return None, unit
-
     mult = 1000 if match.group(2) else 1
     try:
         return float(num_str) * mult, unit
@@ -59,13 +49,7 @@ def smart_val(raw: str | None) -> tuple[float | None, str | None]:
         return None, unit
 
 
-def num_ok(
-    raw: str,
-    allow_zero: bool = False,
-    is_pct: bool = False,
-    req_int: bool = False,
-) -> tuple[float | None, str | None]:
-    """Parse and validate a numeric string; return (value, error_message)."""
+def num_ok(raw: str, allow_zero: bool = False, is_pct: bool = False, req_int: bool = False) -> tuple[float | None, str | None]:
     val, _ = smart_val(raw)
     if val is None or not math.isfinite(val):
         return None, "Invalid input. Please enter a valid number."
@@ -80,21 +64,6 @@ def num_ok(
     return val, None
 
 
-def cli_val(
-    provided: str | None,
-    label: str,
-    check: Callable[[str], tuple[float | None, str | None]],
-) -> float | None:
-    """Validate an optional CLI token; return None to fall back interactively."""
-    if provided is None:
-        return None
-    val, err = check(str(provided))
-    if err is None and val is not None:
-        return val
-    print(f"[!] Ignoring invalid CLI value '{provided}' for {label}; falling back to prompt.")
-    return None
-
-
 def get_num(
     prompt: str,
     unit_label: str = "",
@@ -103,39 +72,35 @@ def get_num(
     req_int: bool = False,
     provided: str | None = None,
 ) -> float:
-    """Safely get numeric input from CLI args or interactive prompt."""
     check = lambda raw: num_ok(raw, allow_zero=allow_zero, is_pct=is_pct, req_int=req_int)
-    val = cli_val(provided, prompt, check)
-    if val is not None:
-        return val
+    if provided is not None and str(provided).strip() != "":
+        val, err = check(str(provided))
+        if err is None and val is not None:
+            return val
+        print(f"[!] Ignoring invalid CLI value '{provided}' for {prompt}; falling back to prompt.")
 
     suffix = f" ({unit_label})" if unit_label else ""
     while True:
-        raw = input(f"{prompt}{suffix}: ").strip().lower()
-        parsed, err = check(raw)
+        parsed, err = check(input(f"{prompt}{suffix}: ").strip().lower())
         if err is None and parsed is not None:
             return parsed
         print(f"[!] {err or 'Invalid input.'}")
 
 
-def to_mo_yr(val: float, unit: str) -> tuple[float, float]:
-    """Convert a value in mo or yr to (monthly, annual)."""
-    return (val, val * 12) if unit == "mo" else (val / 12, val)
-
-
-def get_amount(
-    prompt: str,
-    provided: str | None = None,
-    default_unit: str | None = None,
-) -> tuple[float, float]:
-    """Get a positive amount and convert to (monthly, annual)."""
-    check = lambda raw: num_ok(raw, allow_zero=False)
-    val = cli_val(provided, prompt, check)
-    _, unit = smart_val(str(provided)) if (val is not None and provided is not None) else (None, None)
+def get_amount(prompt: str, provided: str | None = None, default_unit: str | None = None) -> tuple[float, float]:
+    val: float | None = None
+    unit: str | None = None
+    if provided is not None and str(provided).strip() != "":
+        parsed, err = num_ok(str(provided), allow_zero=False)
+        if err is None and parsed is not None:
+            val = parsed
+            _, unit = smart_val(str(provided))
+        else:
+            print(f"[!] Ignoring invalid CLI value '{provided}' for {prompt}; falling back to prompt.")
 
     while val is None:
         raw = input(f"{prompt}: ").strip()
-        parsed, err = check(raw)
+        parsed, err = num_ok(raw, allow_zero=False)
         if err is not None or parsed is None:
             print(f"[!] {err or 'Enter a valid numerical amount greater than zero.'}")
             continue
@@ -146,31 +111,19 @@ def get_amount(
         if default_unit:
             unit = default_unit
         else:
-            unit_map = {
-                "/mo": "mo", "mo": "mo", "month": "mo", "monthly": "mo", "m": "mo",
-                "/yr": "yr", "yr": "yr", "year": "yr", "yearly": "yr", "y": "yr",
-            }
             while True:
-                choice = input(
-                    f"[!] You entered {fmt_money(val)} for {prompt}. Is this for /mo or /yr? "
-                ).strip().lower()
-                if choice in unit_map:
-                    unit = unit_map[choice]
+                choice = input(f"[!] You entered {fmt_money(val)} for {prompt}. Is this for /mo or /yr? ").strip().lower()
+                if choice in UNIT_MAP:
+                    unit = UNIT_MAP[choice]
                     break
                 print("[!] Invalid choice. Enter /mo or /yr (or mo/yr).")
 
-    return to_mo_yr(val, unit)
+    return (val, val * 12) if unit == "mo" else (val / 12, val)
 
 
-def print_table(
-    rows: list[tuple[str, ...]],
-    header: tuple[str, ...],
-    hour_mode: bool = False,
-) -> None:
-    """Print results as a clean, auto-sized, boxed table."""
+def print_table(rows: list[tuple[str, ...]], header: tuple[str, ...], hour_mode: bool = False) -> None:
     num_cols = len(header)
     formatted: list[list[str]] = []
-
     for row in rows:
         label = str(row[0])
         is_hr = hour_mode and label.startswith("Hour")
@@ -185,28 +138,23 @@ def print_table(
                 cells.append(str(cell))
         formatted.append(cells)
 
-    widths = [
-        max(len(header[col]), *(len(r[col]) for r in formatted))
-        for col in range(num_cols)
-    ]
-    border = lambda l, m, r: l + m.join("─" * (w + 2) for w in widths) + r
+    widths = [max(len(header[c]), *(len(r[c]) for r in formatted)) for c in range(num_cols)]
+    line = lambda l, m, r: l + m.join("─" * (w + 2) for w in widths) + r
+    fmt_row = lambda cols: "│" + "│".join(
+        f" {cols[i]:<{widths[i]}} " if i == 0 else f" {cols[i]:>{widths[i]}} "
+        for i in range(num_cols)
+    ) + "│"
 
     print()
-    print(border("┌", "┬", "┐"))
-    print("│" + "│".join(f" {header[i]:<{widths[i]}} " if i == 0 else f" {header[i]:>{widths[i]}} " for i in range(num_cols)) + "│")
-    print(border("├", "┼", "┤"))
+    print(line("┌", "┬", "┐"))
+    print(fmt_row(list(header)))
+    print(line("├", "┼", "┤"))
     for r in formatted:
-        print("│" + "│".join(f" {r[i]:<{widths[i]}} " if i == 0 else f" {r[i]:>{widths[i]}} " for i in range(num_cols)) + "│")
-    print(border("└", "┴", "┘"))
-
-
-# --- Pure Calculation Functions ---
-
-PERIOD_ORDER = ["Hourly", "Bi-Weekly", "Monthly", "Yearly"]
+        print(fmt_row(r))
+    print(line("└", "┴", "┘"))
 
 
 def period_amounts(annual: float, weeks: int = 52, hrs_wk: int = 40) -> dict[str, float]:
-    """Convert an annual figure into hourly, bi-weekly, monthly, and yearly amounts."""
     wk = annual / weeks
     return {
         "Hourly": annual / (hrs_wk * weeks),
@@ -216,62 +164,81 @@ def period_amounts(annual: float, weeks: int = 52, hrs_wk: int = 40) -> dict[str
     }
 
 
-def hr_rows(rate: float, hours: float, weeks: int = 52) -> tuple[list[tuple[str, float]], float, float]:
-    """Return pay breakdown rows, monthly pay, and annual pay from hourly rate and hours."""
+def hr_rows(rate: float, hours: float, weeks: float = 52, use_wk_mode: bool = False) -> tuple[list[tuple[str, float]], float, float]:
     wk = rate * hours
+    if use_wk_mode:
+        mo = wk * 4
+        total = wk * weeks
+        return [("Hourly", rate), ("Bi-Weekly", wk * 2), ("Monthly", mo), (f"{weeks:g} Weeks", total)], mo, total
     yr = wk * weeks
-    mo = yr / 12
-    return [("Hourly", rate), ("Bi-Weekly", wk * 2), ("Monthly", mo), ("Yearly", yr)], mo, yr
+    return [("Hourly", rate), ("Bi-Weekly", wk * 2), ("Monthly", yr / 12), ("Yearly", yr)], yr / 12, yr
 
 
-def yr_rows(yearly: float, weeks: int = 52, hrs_wk: int = 40) -> tuple[list[tuple[str, float]], float, float]:
-    """Return pay breakdown rows, monthly pay, and annual pay from an annual amount."""
-    periods = period_amounts(yearly, weeks=weeks, hrs_wk=hrs_wk)
-    return [(p, periods[p]) for p in PERIOD_ORDER], periods["Monthly"], yearly
+def expense_period_rows(
+    expense_mo: float,
+    earn_yr: float | None = None,
+    wk_ctx: dict[str, float] | None = None,
+) -> list[tuple[str, ...]]:
+    if wk_ctx is not None:
+        wk_earn = wk_ctx["wk_earn"]
+        weeks = wk_ctx["weeks"]
+        hrs_wk = wk_ctx["hours_per_wk"]
+        wk_exp = expense_mo / 4.0
+        period_name = f"{weeks:g} Weeks"
+        periods = ["Hourly", "Bi-Weekly", "Monthly", period_name]
+        e_map = {
+            "Hourly": wk_earn / hrs_wk if hrs_wk else 0.0,
+            "Bi-Weekly": wk_earn * 2.0,
+            "Monthly": wk_earn * 4.0,
+            period_name: wk_earn * weeks,
+        }
+        c_map: dict[str, float | None] = {
+            "Hourly": wk_exp / hrs_wk if hrs_wk else 0.0,
+            "Bi-Weekly": wk_exp * 2.0,
+            "Monthly": expense_mo,
+            period_name: wk_exp * weeks,
+        }
+        return [(p, e_map[p], c_map[p], e_map[p] - c_map[p]) for p in periods]
 
-
-def expense_period_rows(expense_mo: float, earn_yr: float | None = None) -> list[tuple[str, ...]]:
-    """Return period rows ordered as Period | Earnings | Expense | Net Earnings."""
     expense_yr = expense_mo * 12
+    if earn_yr is None:
+        return [("Monthly", expense_mo), ("Yearly", expense_yr)]
+
     exp_by_period: dict[str, float | None] = {
         "Hourly": None,
         "Bi-Weekly": None,
         "Monthly": expense_mo,
         "Yearly": expense_yr,
     }
-    if earn_yr is None:
-        return [("Monthly", expense_mo), ("Yearly", expense_yr)]
-
     e_periods = period_amounts(earn_yr)
     c_periods = period_amounts(expense_yr)
     return [(p, e_periods[p], exp_by_period[p], e_periods[p] - c_periods[p]) for p in PERIOD_ORDER]
 
 
-# --- CLI Wrappers ---
-
 def arg_at(args: list[str] | None, idx: int) -> str | None:
     return args[idx] if args and len(args) > idx else None
 
 
-def calc_hr(args: list[str] | None = None, show_table: bool = True) -> tuple[float, float]:
-    """Calculate earnings breakdown from an hourly rate; return (monthly, annual)."""
+def calc_hr(args: list[str] | None = None, weeks_arg: str | None = None, show_table: bool = True) -> tuple[float, float, dict[str, float] | None]:
     title("Earnings Breakdown (Hourly)")
     rate = get_num("Hourly Rate", "hr", provided=arg_at(args, 0))
     hrs = get_num("Workweek", "hrs", provided=arg_at(args, 1))
-    rows, mo, yr = hr_rows(rate, hrs)
+    use_wk_mode = weeks_arg is not None
+    wks = get_num("Weeks", "wks", provided=weeks_arg) if use_wk_mode else 52.0
+    rows, mo, yr = hr_rows(rate, hrs, weeks=wks, use_wk_mode=use_wk_mode)
     if show_table:
         print_table(rows, header=("Period", "Earnings"), hour_mode=True)
-    return mo, yr
+    wk_ctx = {"wk_earn": rate * hrs, "weeks": wks, "hours_per_wk": hrs} if use_wk_mode else None
+    return mo, yr, wk_ctx
 
 
 def calc_yr(args: list[str] | None = None, show_table: bool = True) -> tuple[float, float]:
-    """Calculate earnings breakdown from an annual or monthly figure; return (monthly, annual)."""
     title("Earnings Breakdown (Annual)")
     _, yr = get_amount("Annual Earnings", arg_at(args, 0))
-    rows, mo, annual = yr_rows(yr)
+    periods = period_amounts(yr)
     if show_table:
-        print_table(rows, header=("Period", "Earnings"), hour_mode=True)
-    return mo, annual
+        print_table([(p, periods[p]) for p in PERIOD_ORDER], header=("Period", "Earnings"), hour_mode=True)
+    return periods["Monthly"], yr
 
 
 def run_expense_table(
@@ -279,89 +246,59 @@ def run_expense_table(
     expense_label: str,
     earn_mo: float | None,
     earn_yr: float | None,
+    wk_ctx: dict[str, float] | None = None,
 ) -> None:
-    """Print expense breakdown table and warn if monthly cost exceeds monthly earnings."""
     if earn_yr is None and earn_mo is not None:
         earn_yr = earn_mo * 12
     if earn_mo is None and earn_yr is not None:
         earn_mo = earn_yr / 12
 
-    rows = expense_period_rows(cost_mo, earn_yr=earn_yr)
-    header = ("Period", "Earnings", expense_label, "Net Earnings") if earn_yr is not None else ("Period", expense_label)
+    rows = expense_period_rows(cost_mo, earn_yr=earn_yr, wk_ctx=wk_ctx)
+    has_earn = wk_ctx is not None or earn_yr is not None
+    header = ("Period", "Earnings", expense_label, "Net Earnings") if has_earn else ("Period", expense_label)
     print_table(rows, header=header, hour_mode=True)
     if earn_mo is not None and cost_mo > earn_mo:
         print(f"[!] Warning: {expense_label} exceeds monthly earnings.")
-
-
-def calc_rent(
-    args: list[str] | None = None,
-    monthly_earnings: float | None = None,
-    annual_earnings: float | None = None,
-) -> None:
-    """Calculate rent share (monthly/yearly) and net earnings across periods."""
-    has_chained = monthly_earnings is not None or annual_earnings is not None
-    if has_chained:
-        earn_mo, earn_yr = monthly_earnings, annual_earnings
-        rent_mo, _ = get_amount("Rent (mo)", arg_at(args, 0), default_unit="mo")
-        roomies = int(get_num("Number of Roommates", allow_zero=True, req_int=True, provided=arg_at(args, 1)))
-    else:
-        title("Rent Split")
-        earn_arg, rent_arg, roomies_arg = arg_at(args, 0), arg_at(args, 1), arg_at(args, 2)
-        if earn_arg is None and rent_arg is None and roomies_arg is None:
-            earn_mo, earn_yr = None, None
-        else:
-            earn_mo, earn_yr = get_amount("Monthly Earnings", earn_arg)
-        rent_mo, _ = get_amount("Rent (mo)", rent_arg, default_unit="mo")
-        roomies = int(get_num("Number of Roommates", allow_zero=True, req_int=True, provided=roomies_arg))
-
-    ways = roomies + 1
-    rent_label = "Rent Cost (Solo)" if roomies == 0 else f"Rent Cost (Split {ways} Ways)"
-    run_expense_table(rent_mo / ways, rent_label, earn_mo, earn_yr)
-
-
-def calc_commute(
-    args: list[str] | None = None,
-    monthly_earnings: float | None = None,
-    annual_earnings: float | None = None,
-) -> None:
-    """Calculate commute cost (monthly/yearly) and net earnings across periods."""
-    if monthly_earnings is None and annual_earnings is None:
-        title("Commute Breakdown")
-    commute_mo, _ = get_amount("Commute Cost (mo)", arg_at(args, 0), default_unit="mo")
-    run_expense_table(commute_mo, "Commute Cost", monthly_earnings, annual_earnings)
 
 
 def calc_exp(
     args: list[str] | None = None,
     monthly_earnings: float | None = None,
     annual_earnings: float | None = None,
+    wk_ctx: dict[str, float] | None = None,
 ) -> None:
-    """Calculate expenses (such as rent or commute)."""
     exp_type = arg_at(args, 0).lower() if args and arg_at(args, 0) else None
     sub_args = args[1:] if args and len(args) > 1 else None
 
-    if exp_type is None:
-        title("Expenses")
-        while True:
-            choice = input("Expense type [rent / commute]: ").strip().lower()
-            if choice in {"rent", "r"}:
-                exp_type = "rent"
-                break
-            if choice in {"commute", "com", "c"}:
-                exp_type = "commute"
-                break
-            print("[!] Unknown expense type. Supported types: rent, commute (com)")
+    while exp_type not in {"rent", "r", "commute", "com", "c"}:
+        if exp_type is None:
+            title("Expenses")
+        else:
+            print(f"[!] Unknown expense type '{exp_type}'. Supported types: rent, commute (com)")
+        exp_type = input("Expense type [rent / commute]: ").strip().lower()
 
     if exp_type in {"rent", "r"}:
-        calc_rent(sub_args, monthly_earnings=monthly_earnings, annual_earnings=annual_earnings)
-    elif exp_type in {"commute", "com", "c"}:
-        calc_commute(sub_args, monthly_earnings=monthly_earnings, annual_earnings=annual_earnings)
+        has_chained = monthly_earnings is not None or annual_earnings is not None or wk_ctx is not None
+        if has_chained:
+            earn_mo, earn_yr = monthly_earnings, annual_earnings
+            rent_mo, _ = get_amount("Rent (mo)", arg_at(sub_args, 0), default_unit="mo")
+            roomies = int(get_num("Number of Roommates", allow_zero=True, req_int=True, provided=arg_at(sub_args, 1)))
+        else:
+            title("Rent Split")
+            earn_arg, rent_arg, roomies_arg = arg_at(sub_args, 0), arg_at(sub_args, 1), arg_at(sub_args, 2)
+            earn_mo, earn_yr = (None, None) if (earn_arg is None and rent_arg is None and roomies_arg is None) else get_amount("Monthly Earnings", earn_arg)
+            rent_mo, _ = get_amount("Rent (mo)", rent_arg, default_unit="mo")
+            roomies = int(get_num("Number of Roommates", allow_zero=True, req_int=True, provided=roomies_arg))
+
+        ways = roomies + 1
+        label = "Rent Cost (Solo)" if roomies == 0 else f"Rent Cost (Split {ways} Ways)"
+        run_expense_table(rent_mo / ways, label, earn_mo, earn_yr, wk_ctx=wk_ctx)
     else:
-        print(f"[!] Unknown expense type '{exp_type}'. Supported types: rent, commute (com)")
-        calc_exp(None, monthly_earnings=monthly_earnings, annual_earnings=annual_earnings)
+        if monthly_earnings is None and annual_earnings is None and wk_ctx is None:
+            title("Commute Breakdown")
+        commute_mo, _ = get_amount("Commute Cost (mo)", arg_at(sub_args, 0), default_unit="mo")
+        run_expense_table(commute_mo, "Commute Cost", monthly_earnings, annual_earnings, wk_ctx=wk_ctx)
 
-
-# --- CLI Setup ---
 
 def main() -> None:
     parser = argparse.ArgumentParser(
@@ -370,6 +307,8 @@ def main() -> None:
         epilog=(
             "Examples:\n"
             "  %(prog)s --hr 28.50 40\n"
+            "  %(prog)s --hr 22 35 --wk 4\n"
+            "  %(prog)s --hr 22 35 --wk 52\n"
             "  %(prog)s --yr 75k/yr\n"
             "  %(prog)s --yr 65k/yr --exp com 342\n"
             "  %(prog)s --hr 28.50 40 --exp com 342/mo\n"
@@ -378,10 +317,11 @@ def main() -> None:
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     parser.add_argument("--hr", nargs="*", metavar="RATE HOURS", help="Calculate hourly rate")
+    parser.add_argument("--wk", nargs="?", const="", metavar="WEEKS", help="Number of weeks for --hr calculation")
     parser.add_argument("--yr", nargs="*", metavar="PAY", help="Calculate annual earnings")
     parser.add_argument("--exp", nargs="*", metavar="TYPE ...", help="Calculate expenses (rent, commute/com)")
     parser.add_argument("--all", action="store_true", help="Prompt through all calculation modules")
-    parser.add_argument("-h", "--help", action="help", default=argparse.SUPPRESS, help="Show this help message and exit")
+    parser.add_argument("--help", action="help", default=argparse.SUPPRESS, help="Show this help message and exit")
 
     parsed = parser.parse_args()
     if not (parsed.all or parsed.hr is not None or parsed.yr is not None or parsed.exp is not None):
@@ -391,27 +331,27 @@ def main() -> None:
     try:
         mo_earn: float | None = None
         yr_earn: float | None = None
+        wk_ctx: dict[str, float] | None = None
         chaining_exp = parsed.exp is not None
 
         if parsed.all:
             if input("Run hourly rate? [y/N]: ").strip().lower() == "y":
-                mo_earn, yr_earn = calc_hr(None)
+                wks_prompt = "" if input("Specify number of weeks? [y/N]: ").strip().lower() == "y" else None
+                mo_earn, yr_earn, wk_ctx = calc_hr(None, weeks_arg=wks_prompt)
             if input("Run annual earnings? [y/N]: ").strip().lower() == "y":
                 mo_earn, yr_earn = calc_yr(None)
+                wk_ctx = None
             if input("Run expenses? [y/N]: ").strip().lower() == "y":
-                calc_exp(None, monthly_earnings=mo_earn, annual_earnings=yr_earn)
+                calc_exp(None, monthly_earnings=mo_earn, annual_earnings=yr_earn, wk_ctx=wk_ctx)
             return
 
-        for flag, fn in (
-            ("hr", lambda v: calc_hr(v, show_table=not chaining_exp)),
-            ("yr", lambda v: calc_yr(v, show_table=not chaining_exp)),
-        ):
-            raw_args = getattr(parsed, flag)
-            if raw_args is not None:
-                mo_earn, yr_earn = fn(raw_args or None)
-
+        if parsed.hr is not None:
+            mo_earn, yr_earn, wk_ctx = calc_hr(parsed.hr or None, weeks_arg=parsed.wk, show_table=not chaining_exp)
+        if parsed.yr is not None:
+            mo_earn, yr_earn = calc_yr(parsed.yr or None, show_table=not chaining_exp)
+            wk_ctx = None
         if parsed.exp is not None:
-            calc_exp(parsed.exp or None, monthly_earnings=mo_earn, annual_earnings=yr_earn)
+            calc_exp(parsed.exp or None, monthly_earnings=mo_earn, annual_earnings=yr_earn, wk_ctx=wk_ctx)
 
     except KeyboardInterrupt:
         print("\n\n[!] Operation cancelled by user.")
